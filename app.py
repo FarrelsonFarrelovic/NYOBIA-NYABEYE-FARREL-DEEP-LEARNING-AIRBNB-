@@ -1,7 +1,7 @@
 import joblib
 import pandas as pd
 import streamlit as st
-import tensorflow as tf
+import numpy as np
 
 st.set_page_config(page_title="Airbnb NYC", page_icon="🏠", layout="centered")
 
@@ -34,7 +34,21 @@ div.stButton > button:hover {filter: brightness(1.08); color: white;}
 
 @st.cache_resource
 def charger():
-    return tf.keras.models.load_model("model.keras"), joblib.load("preprocessing.joblib")
+    return joblib.load("poids.joblib"), joblib.load("preprocessing.joblib")
+
+def predire(couches, x):
+    """Passage avant du reseau avec numpy (memes poids que le modele TensorFlow)."""
+    for c in couches:
+        if c["type"] == "dense":
+            x = x @ c["W"] + c["b"]
+            if c["act"] == "relu":
+                x = np.maximum(x, 0)
+            elif c["act"] == "softmax":
+                e = np.exp(x - x.max(axis=1, keepdims=True))
+                x = e / e.sum(axis=1, keepdims=True)
+        else:  # BatchNormalization en mode inference
+            x = c["g"] * (x - c["m"]) / np.sqrt(c["v"] + c["eps"]) + c["b"]
+    return x
 
 model, p = charger()
 zones = p["zones"]
@@ -63,7 +77,7 @@ if st.button("✨ Prédire le type de logement"):
         "calculated_host_listings_count": hosts, "availability_365": avail,
         "group_encode": p["fe_group"][borough], "neigh_encode": p["fe_neigh"][quartier],
     }])[p["colonnes"]]
-    proba = model.predict(p["scaler"].transform(x), verbose=0)[0]
+    proba = predire(model, p["scaler"].transform(x))[0]
     best = p["classes"][proba.argmax()]
     col, emo, fr = COULEURS[best]
     st.markdown(f"""<div class="result" style="background:linear-gradient(135deg,{col},{col}CC)">
